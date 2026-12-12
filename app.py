@@ -5,16 +5,26 @@ from flask import Flask, request
 
 app = Flask(__name__)
 
-TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
-API = f"https://api.telegram.org/bot{TOKEN}" if TOKEN else None
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+BASE_URL = f"https://api.telegram.org/bot{TOKEN}" if TOKEN else None
+WEBHOOK_URL = "https://signal-pro-ai.onrender.com/webhook"
 
-usuarios = {}
+def telegram(method, data=None):
+    if not BASE_URL:
+        return None
+    response = requests.post(
+        f"{BASE_URL}/{method}",
+        json=data or {},
+        timeout=20
+    )
+    response.raise_for_status()
+    return response.json()
 
 def enviar(chat_id, texto, teclado=None):
     datos = {"chat_id": chat_id, "text": texto}
     if teclado:
         datos["reply_markup"] = teclado
-    requests.post(f"{API}/sendMessage", json=datos, timeout=15)
+    telegram("sendMessage", datos)
 
 def menu():
     return {
@@ -37,16 +47,24 @@ def webhook():
     chat = mensaje.get("chat", {}).get("id")
     texto = mensaje.get("text", "")
 
-    if not chat or not API:
+    if not chat:
         return {"ok": True}
 
     if texto in ["/start", "/comenzar", "Comenzar análisis"]:
-        enviar(chat, "🤖 SIGNAL PRO AI\n\nSelecciona el mercado:", menu())
+        enviar(chat, "🤖 SIGNAL PRO AI\nSelecciona un mercado:", menu())
+
     elif texto in ["₿ Bitcoin", "EUR/USD", "GBP/USD", "ORO"]:
-        usuarios[chat] = texto
-        enviar(chat, f"Mercado seleccionado: {texto}\n\nPulsa Comenzar análisis para continuar.", menu())
+        enviar(chat, f"Mercado seleccionado: {texto}\n\nEl análisis de precios reales todavía no está activado.", menu())
+
     else:
         enviar(chat, "Selecciona un mercado en el menú.", menu())
 
     return {"ok": True}
 
+@app.route("/conectar", methods=["GET"])
+def conectar():
+    if not BASE_URL:
+        return {"ok": False, "error": "Falta el token"}, 500
+
+    resultado = telegram("setWebhook", {"url": WEBHOOK_URL})
+    return resultado
